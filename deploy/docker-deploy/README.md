@@ -76,13 +76,15 @@ ssh -N -L 18062:127.0.0.1:18062 user@your-server
 
 ## 扫码登录与首次调用
 
+**Pad 8080** 对应 iPad 微信 8.0.80，新会话默认使用 8.0.80.34。旧会话保留原版本，切换版本时需要重新扫码。安装脚本升级容器后，已登录的会话不会自动切换微信版本。
+
 | 凭证 | 在哪里使用 | 如何填写 |
 | --- | --- | --- |
 | 客户端密钥（TokenKey） | 安装器和本地服务 | 按安装提示输入，保存到 `config/app.conf` 的 `user_token_key` |
 | 本地 Access Token | Swagger、机器人和业务接口 | 使用当前微信账号对应的令牌，请求头为 `X-Access-Token` |
 
 1. 在 [GWPad 凭证管理](https://gwpad.com/user/access-tokens) 中选择可用的本地授权，创建或选用账号的 Access Token。新建凭证后请妥善保存。
-2. 在本地 Swagger 的 **Access Token** 输入框中填写令牌。找到 `POST /Login/GetQR`，展开接口，按页面示例填写请求体并执行。选择 iPad 登录时使用 `GetQR`。
+2. 在本地 Swagger 的 **Access Token** 输入框中填写令牌。找到 `POST /Login/GetQR`，展开接口，按页面示例填写请求体并执行。苹果 iPad 使用 `GetQR`，安卓平板使用 `GetQRPad`。两者均无需手动传入版本号。
 3. 保留「Pad扫码登录」窗口，用目标账号的手机微信扫码并确认。遇到人脸验证时，按弹窗和手机提示完成验证，返回原窗口等待自动检测。必要时点击「检测Pad二维码」。
 4. 使用同一个 Access Token 调用 `GET /Login/GetLoginStatus?autoLogin=false`。确认 `online` 为 `true`，并核对 `wxid`。取码成功只表示已生成二维码。
 
