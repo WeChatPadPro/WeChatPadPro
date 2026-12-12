@@ -70,9 +70,51 @@ ssh -N -L 18062:127.0.0.1:18062 user@your-server
 
 保持 SSH 连接，在电脑浏览器打开同一地址。若修改过服务端口，请同步调整转发目标。
 
-- 本机 API 基础地址为 `http://127.0.0.1:18062/api`。
-- 浏览器连接 WebSocket 前，先通过已认证的 `POST /api/Runtime/WebSocketTicket` 获取短时票据，再连接 `ws://127.0.0.1:18089/ws/sync?ticket=短时票据`。上面的 SSH 示例只转发 HTTP 端口。
-- 服务异常时可运行 `docker compose -f docker-compose.release.yml logs --tail=100 wechatpad`，对外分享日志前请隐去凭证和个人信息。
+本机 API 基础地址为 `http://127.0.0.1:18062/api`。Swagger 中的接口路径已包含基础地址，手动拼接 URL 时只需写一次 `/api`。
+
+如果服务未就绪，运行 `docker compose -f docker-compose.release.yml logs --tail=100 wechatpad` 检查启动日志。分享日志前请隐去凭证和个人信息。
+
+## 扫码登录与首次调用
+
+| 凭证 | 在哪里使用 | 如何填写 |
+| --- | --- | --- |
+| 客户端密钥（TokenKey） | 安装器和本地服务 | 按安装提示输入，保存到 `config/app.conf` 的 `user_token_key` |
+| 本地 Access Token | Swagger、机器人和业务接口 | 使用当前微信账号对应的令牌，请求头为 `X-Access-Token` |
+
+1. 在 [GWPad 凭证管理](https://gwpad.com/user/access-tokens) 中选择可用的本地授权，创建或选用账号的 Access Token。新建凭证后请妥善保存。
+2. 在本地 Swagger 的 **Access Token** 输入框中填写令牌。找到 `POST /Login/GetQR`，展开接口，按页面示例填写请求体并执行。选择 iPad 登录时使用 `GetQR`。
+3. 保留「Pad扫码登录」窗口，用目标账号的手机微信扫码并确认。遇到人脸验证时，按弹窗和手机提示完成验证，返回原窗口等待自动检测。必要时点击「检测Pad二维码」。
+4. 使用同一个 Access Token 调用 `GET /Login/GetLoginStatus?autoLogin=false`。确认 `online` 为 `true`，并核对 `wxid`。取码成功只表示已生成二维码。
+
+也可以在服务器上的 Bash 终端检查登录状态。下方命令从终端读取令牌，避免把真实值写进命令历史。请勿公开包含账号信息的响应。
+
+```bash
+(
+  read -rsp '本地 Access Token: ' token || exit 1
+  printf '\n'
+  printf 'X-Access-Token: %s\n' "$token" |
+    curl -fsS -H @- 'http://127.0.0.1:18062/api/Login/GetLoginStatus?autoLogin=false'
+)
+```
+
+## 接收实时消息
+
+在本机 Swagger 的实时消息区域填入已登录账号的 Access Token 并连接。用另一个获授权的测试账号发一条文字，检查页面能否收到对应消息。
+
+自行开发客户端时，先携带本地 `X-Access-Token` 调用 `POST /api/Runtime/WebSocketTicket`，取出响应中的 `ticket`。对票据做 URL 编码后连接 `ws://127.0.0.1:18089/ws/sync?ticket=短时票据`。每次重连都要重新换票。请勿把长期令牌拼进 URL。
+
+远程调试 WebSocket 时，在 SSH 命令中再加上 `-L 18089:127.0.0.1:18089`。对外提供服务时，请通过 HTTPS 和 WSS 反向代理访问。
+
+## 常见问题
+
+| 现象 | 先检查什么 |
+| --- | --- |
+| 运行脚本时提示架构不支持 | 在服务器执行 `uname -sm`，应显示 `Linux x86_64`。macOS 和 ARM 主机不能直接运行此安装器。 |
+| 找不到安装脚本 | 官网 ZIP 解压后进入 `docker-deploy-release/`，克隆仓库后进入 `deploy/docker-deploy/`。 |
+| 远程服务器启动成功，电脑打不开 Swagger | 在服务器上先执行上方的 `curl` 检查，再确认 SSH 端口转发仍在运行。 |
+| 手机打不开验证页 | 手机上的 `127.0.0.1` 指向手机自身。检查验证页地址是否能从手机访问、验证手机来源是否获准，以及 `pad_face_public_base_url` 配置。 |
+| 二维码过期或确认后仍在登录中 | 先查询一次登录状态。若账号仍离线且原二维码已过期，关闭旧弹窗，用同一账号令牌重新取码。 |
+| 登录成功，机器人收不到消息 | 核对账号、WebSocket 地址和票据有效性，再用 Swagger 实时消息区域测试。 |
 
 ## 升级与维护
 

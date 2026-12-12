@@ -1,3 +1,48 @@
+# GWPad（新版 WeChatPadPro）
+
+[官网](https://gwpad.com/) · [本地版安装指南](./deploy/docker-deploy/README.md) · [Cloud 快速开始](https://gwpad.com/user/cloud/get-started) · [老版 WeChatPadPro](#legacy-deploy)
+
+通过 GWPad 接入微信账号后，你可以用 API 收发消息、管理联系人和群组，或订阅消息事件。先根据服务部署位置选择一种接入方式。
+
+| 接入方式 | 适合谁 | 第一步 | 业务请求头 |
+| --- | --- | --- | --- |
+| **本地版** | 在自己的 Linux 服务器运行服务 | [获取本地凭证](https://gwpad.com/user/access-tokens)，安装 Docker 部署包 | `X-Access-Token` |
+| **Cloud 云端版** | 直接调用托管服务 | [添加微信节点](https://gwpad.com/user/cloud/nodes)，扫码登录 | `X-Cloud-Access-Token` |
+
+## 本地版快速安装
+
+准备 Linux x86-64 服务器、Docker Engine 24+、Docker Compose v2.20+、`curl`、`unzip` 和 `ss` 或 `netstat`。在防火墙中限制业务端口的访问来源。在空目录中运行以下命令。
+
+```bash
+curl -fL https://gwpad.com/downloads/docker-deploy-release.zip -o docker-deploy-release.zip &&
+  unzip -n docker-deploy-release.zip &&
+  cd docker-deploy-release &&
+  chmod +x install.sh upgrade.sh version.sh check-proxy.sh &&
+  ./install.sh
+```
+
+1. **安装服务。** 在 [凭证管理](https://gwpad.com/user/access-tokens) 创建客户端密钥，按安装提示输入。已克隆仓库的用户也可直接进入 [deploy/docker-deploy](./deploy/docker-deploy/) 运行 `./install.sh`。两种安装方式任选一种。
+2. **扫码登录。** 在服务器本机打开 [Swagger](http://127.0.0.1:18062/)，填写目标账号的 **Access Token**，执行 `POST /Login/GetQR`，按页面提示扫码确认。使用远程服务器时先按[远程访问说明](./deploy/docker-deploy/README.md#验证服务)转发端口。
+3. **确认在线。** 使用同一账号的凭证执行 `GET /Login/GetLoginStatus?autoLogin=false`。确认返回的 `online` 为 `true`，且 `wxid` 与目标账号一致。
+
+本地 API 默认地址为 `http://127.0.0.1:18062/api`。安装时使用的客户端密钥仅用于本地服务鉴权，机器人调用接口时请使用账号的 Access Token。
+
+[查看完整教程，含人脸验证、消息推送、升级和常见问题](./deploy/docker-deploy/README.md)
+
+## Cloud 云端版快速接入
+
+1. 登录 [GWPad Cloud](https://gwpad.com/user/cloud/get-started)，在[微信节点](https://gwpad.com/user/cloud/nodes)中添加节点，选择对应的 Cloud Access Token。
+2. 选择 iPad 登录，生成二维码并用目标微信扫码。若手机提示身份验证，请按[人脸验证教程](https://gwpad.com/user/cloud/docs/pad-face)完成操作，等待节点显示在线。
+3. 打开 [Cloud Swagger](https://gwpad.com/Cloudswagger/index.html)，使用该节点的 `X-Cloud-Access-Token` 查询登录状态。云端版无需执行本地安装脚本。
+
+---
+
+<a id="legacy-deploy"></a>
+
+## 老版 WeChatPadPro 资料
+
+下方保留原版说明。老版继续使用 [deploy/docker-compose.yml](./deploy/docker-compose.yml) 和 [deploy/.env](./deploy/.env)。新版安装脚本不会迁移老版数据，已有部署请先备份并查看[新旧版本对照](./deploy/README.md)。
+
 <h1 align="center">🚀 v8080以更新在贊助群獲取</h1>
 
 <div align="center">
