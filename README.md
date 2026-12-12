@@ -1,4 +1,4 @@
-# GWPad（新版 WeChatPadPro） · iPad 微信 8.0.80
+# GWPad（新版WeChatPadPro）·WeChat8080
 
 [官网](https://gwpad.com/) · [本地版 Docker 部署](./deploy/docker-deploy/) · [下载部署包](https://gwpad.com/downloads/docker-deploy-release.zip) · [Cloud 快速开始](https://gwpad.com/user/cloud/get-started) · [Cloud Swagger](https://gwpad.com/Cloudswagger/index.html) · [老版资料](#legacy-deploy)
 
