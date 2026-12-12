@@ -1,0 +1,78 @@
+# GWPad（新版 WeChatPadPro）本地版 Docker 运行配置
+# 首次运行 install.sh 时会从本文件创建私有的 app.conf。
+
+# 服务
+appname = WeChatPadProMAX
+httpaddr = "0.0.0.0"
+httpport = 18062
+runmode = prod
+graceful = false
+
+# 用户凭证
+# 首次安装保持为空；install.sh 会引导创建并写入客户端密钥。
+# 一个客户端密钥只用于一套部署。新增服务器时必须创建新的客户端密钥。
+user_token_key = ""
+
+# 登录与人脸验证
+pad08enabled = true
+padfaceofficialhandoff = true
+# 业务 SOCKS5/HTTP 代理由每次 GetQR 请求的 Proxy 字段传入，不在这里填写。
+# Docker 发布版使用 host 网络，使代理连接与 Linux 宿主机共享 DNS、路由和出口。
+pad_face_verifier_enabled = true
+pad_face_verifier_port = 18080
+pad_face_ca_cert_path = ""
+# 留空时按请求 Host 自动生成；发布渠道建议填写固定 HTTPS 公网地址。
+pad_face_public_base_url = ""
+
+# 接口文档
+viewspath = "template"
+autorender = false
+copyrequestbody = true
+EnableDocs = true
+serve_swagger = true
+
+# 智能服务
+mcp_enabled = true
+mcp_write_enabled = false
+mcp_allowed_hosts = ""
+mcp_allowed_origins = ""
+sessionon = true
+SessionName = "WeChatPadProMAX"
+ServerName = "WeChatPadProMAX"
+
+# Docker 专用 Redis，仅监听宿主机回环地址，不与其他项目的 6379 冲突。
+# redispass 首次启动时由 prepare 容器自动生成，无需手动填写。
+redislink = 127.0.0.1:16379
+redispass = ""
+redisdbnum = 8
+
+# 实时消息
+longlinkenabled = true
+websocket = true
+websocketport = 18089
+# 浏览器先通过已认证的 HTTP API 换取短时一次性 WebSocket ticket。
+websocket_ticket_ttl_seconds = 300
+websocket_sync_fallback_interval_seconds = 15
+websocket_sync_fallback_grace_seconds = 30
+# 跨域网页需要填写允许的 Origin；留空表示不允许跨域浏览器连接。
+websocket_allowed_origins = ""
+push_websocket = true
+push_webhook = true
+push_rabbitmq = false
+msgpush = false
+
+mmtls_verbose_logging = false
+
+# 原生 VoIP 运行态写入已挂载的持久数据卷。
+voipdataroot = "/var/lib/wechatpad/voip"
+voipclassicmediamode = "cloud-join"
+# 默认使用当前 ConfSDK CAB；仅在复现实验时显式设置 engine profile=classic。
+voipinternalfeatures = false
+voipilinkinternalbootstrap = false
+voipcurrentilinkallowpadnative = false
+voippadnativecurrentilinkcandidate = false
+voipallowclassicfallback = false
+
+# 消息队列（未使用时保持关闭）
+rabbitmq = false
+rabbitmqurl = "amqp://guest:guest@localhost:5672/"

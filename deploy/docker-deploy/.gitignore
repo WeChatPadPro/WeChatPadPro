@@ -1,0 +1,15 @@
+# Runtime secrets and generated state
+config/app.conf
+data/
+
+# Local operating-system metadata
+.DS_Store
+
+# Local backups
+config/app.conf.backup-*
+
+# Local overrides
+.env
+.env.*
+config/app.conf.*
+!config/app.conf.example

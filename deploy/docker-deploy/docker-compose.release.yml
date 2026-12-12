@@ -1,0 +1,226 @@
+name: wechatpadbusiness-release
+
+x-wechatpad-image: &wechatpad-image ${WECHATPAD_IMAGE:-wechatpadpro/wechatpadprobusiness:latest}
+x-redis-image: &redis-image redis:7.4.8-alpine@sha256:7aec734b2bb298a1d769fd8729f13b8514a41bf90fcdd1f38ec52267fbaa8ee6
+
+services:
+  prepare:
+    # Reuse the pinned Redis dependency for its shell and BusyBox utilities;
+    # the application image deliberately contains no shell.
+    image: *redis-image
+    platform: linux/amd64
+    pull_policy: missing
+    restart: "no"
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
+    entrypoint:
+      - /bin/sh
+      - -ec
+    command:
+      - |
+        read_config() {
+          awk -v wanted="$$1" '
+            /^[[:space:]]*[#;]/ { next }
+            {
+              pos = index($$0, "=")
+              if (pos == 0) next
+              key = substr($$0, 1, pos - 1)
+              gsub(/^[[:space:]]+|[[:space:]]+$$/, "", key)
+              if (key != wanted) next
+              value = substr($$0, pos + 1)
+              gsub(/^[[:space:]]+|[[:space:]]+$$/, "", value)
+              if (value ~ /^".*"$$/) value = substr(value, 2, length(value) - 2)
+              print value
+              exit
+            }
+          ' /config/app.conf
+        }
+        test -f /config/app.conf || {
+          echo "missing required config: ./config/app.conf" >&2
+          exit 1
+        }
+        test -n "$$(read_config user_token_key)" || {
+          echo "user_token_key 为空，请先运行 ./install.sh；脚本会引导登录访问控制页面并写入客户端密钥" >&2
+          exit 1
+        }
+        for key in httpport websocketport pad_face_verifier_port; do
+          value=$$(read_config "$$key")
+          case "$$value" in
+            ''|*[!0-9]*) echo "$$key 必须是 1-65535 的端口" >&2; exit 1 ;;
+          esac
+          if [ "$$value" -lt 1 ] || [ "$$value" -gt 65535 ]; then
+            echo "$$key 必须是 1-65535 的端口" >&2
+            exit 1
+          fi
+        done
+        http_port=$$(read_config httpport)
+        websocket_port=$$(read_config websocketport)
+        face_port=$$(read_config pad_face_verifier_port)
+        if [ "$$http_port" = "$$websocket_port" ] || [ "$$http_port" = "$$face_port" ] || [ "$$websocket_port" = "$$face_port" ]; then
+          echo "httpport、websocketport、pad_face_verifier_port 不能重复" >&2
+          exit 1
+        fi
+        redis_addr=$$(read_config redislink)
+        case "$$redis_addr" in
+          127.0.0.1:*) ;;
+          *) echo "Docker 发布版 redislink 必须使用 127.0.0.1:独立端口" >&2; exit 1 ;;
+        esac
+        redis_port=$${redis_addr##*:}
+        case "$$redis_port" in
+          ''|*[!0-9]*) echo "redislink 端口必须是 1-65535" >&2; exit 1 ;;
+        esac
+        if [ "$$redis_port" -lt 1 ] || [ "$$redis_port" -gt 65535 ]; then
+          echo "redislink 端口必须是 1-65535" >&2
+          exit 1
+        fi
+        for service_port in "$$http_port" "$$websocket_port" "$$face_port"; do
+          if [ "$$redis_port" = "$$service_port" ]; then
+            echo "Redis 端口不能与业务端口重复" >&2
+            exit 1
+          fi
+        done
+        if test -z "$$(read_config redispass)"; then
+          redis_password=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+          config_uid=$$(stat -c '%u' /config/app.conf)
+          awk -v replacement="$$redis_password" '
+            BEGIN { updated = 0 }
+            {
+              pos = index($$0, "=")
+              key = pos == 0 ? "" : substr($$0, 1, pos - 1)
+              gsub(/^[[:space:]]+|[[:space:]]+$$/, "", key)
+              if (key == "redispass") {
+                print "redispass = \"" replacement "\""
+                updated = 1
+                next
+              }
+              print
+            }
+            END { if (!updated) print "redispass = \"" replacement "\"" }
+          ' /config/app.conf > /config/.app.conf.generated
+          chown "$$config_uid:10001" /config/.app.conf.generated
+          chmod 640 /config/.app.conf.generated
+          mv /config/.app.conf.generated /config/app.conf
+          echo "已在 config/app.conf 中生成独立 Redis 密码"
+        fi
+        mkdir -p /var/lib/wechatpad/runtime /var/lib/wechatpad/data /var/lib/wechatpad/log /var/lib/wechatpad/.cache
+        mkdir -p /var/lib/redis-data
+        chown -R 10001:10001 /var/lib/wechatpad
+        chown -R 999:1000 /var/lib/redis-data
+        chgrp 10001 /config/app.conf
+        chmod 640 /config/app.conf
+    volumes:
+      - ./data/wechatpad:/var/lib/wechatpad
+      - ./data/redis:/var/lib/redis-data
+      - ./config:/config
+
+  redis:
+    image: *redis-image
+    pull_policy: missing
+    restart: unless-stopped
+    # The application uses host networking so its outbound proxy path is the
+    # same as the host. Keep Redis on a loopback-only, project-specific port;
+    # it is not exposed to the public network or other Docker projects.
+    network_mode: host
+    user: "999:1000"
+    group_add:
+      - "10001"
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    command:
+      - sh
+      - -ec
+      - |
+        read_config() {
+          awk -v wanted="$$1" '
+            /^[[:space:]]*[#;]/ { next }
+            {
+              pos = index($$0, "=")
+              if (pos == 0) next
+              key = substr($$0, 1, pos - 1)
+              gsub(/^[[:space:]]+|[[:space:]]+$$/, "", key)
+              if (key != wanted) next
+              value = substr($$0, pos + 1)
+              gsub(/^[[:space:]]+|[[:space:]]+$$/, "", value)
+              if (value ~ /^".*"$$/) value = substr(value, 2, length(value) - 2)
+              print value
+              exit
+            }
+          ' /config/app.conf
+        }
+        redis_addr=$$(read_config redislink)
+        port=$${redis_addr##*:}
+        case "$$port" in ''|*[!0-9]*) echo "invalid redislink in /config/app.conf" >&2; exit 1 ;; esac
+        if [ "$$port" -lt 1 ] || [ "$$port" -gt 65535 ]; then
+          echo "invalid Redis port in /config/app.conf" >&2
+          exit 1
+        fi
+        password=$$(read_config redispass)
+        umask 077
+        redis_config=/tmp/wechatpad-redis.conf
+        {
+          printf 'bind 127.0.0.1\n'
+          printf 'port %s\n' "$$port"
+          printf 'appendonly yes\n'
+          printf 'dir /data\n'
+          if [ -n "$$password" ]; then
+            escaped_password=$$(printf '%s' "$$password" | sed 's/\\/\\\\/g; s/"/\\"/g')
+            printf 'requirepass "%s"\n' "$$escaped_password"
+          fi
+        } > "$$redis_config"
+        exec redis-server "$$redis_config"
+    volumes:
+      - ./data/redis:/data
+      - ./config/app.conf:/config/app.conf:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          redis_addr=$$(awk -F= '/^[[:space:]]*redislink[[:space:]]*=/{value=substr($$0,index($$0,"=")+1); gsub(/^[[:space:]\"]+|[[:space:]\"]+$$/,"",value); print value; exit}' /config/app.conf);
+          port=$${redis_addr##*:};
+          password=$$(awk -F= '/^[[:space:]]*redispass[[:space:]]*=/{value=substr($$0,index($$0,"=")+1); gsub(/^[[:space:]\"]+|[[:space:]\"]+$$/,"",value); print value; exit}' /config/app.conf);
+          if [ -n "$$password" ]; then REDISCLI_AUTH="$$password" redis-cli -h 127.0.0.1 -p "$$port" ping;
+          else redis-cli -h 127.0.0.1 -p "$$port" ping; fi | grep PONG
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  wechatpad:
+    image: *wechatpad-image
+    platform: linux/amd64
+    # Keep floating application channels (stable/latest/beta) up to date.
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # The embedded mitmdump runtime extracts native extensions into /tmp.
+    # Keep it executable, with a fixed size and no setuid/device semantics.
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=512m,mode=1777
+    # Match the host's routing, DNS, IPv4/IPv6 and egress behavior. The
+    # configured app.conf ports are therefore host ports, not container ports.
+    network_mode: host
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./data/wechatpad:/var/lib/wechatpad
+      - ./data/wechatpad/runtime:/app/runtime
+      - ./data/wechatpad/data:/app/data
+      - ./data/wechatpad/log:/app/log
+      - ./config/app.conf:/config/app.conf:ro
